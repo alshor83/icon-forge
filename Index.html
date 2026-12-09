@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IconForge — 192x192 & 512x512 PWA Icon Generator</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- JSZip for client-side ZIP archive creation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eef2ff',
+                            100: '#e0e7ff',
+                            500: '#6366f1',
+                            600: '#4f46e5',
+                            700: '#4338ca',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Checkerboard pattern for transparency preview */
+        .checkerboard {
+            background-color: #ffffff;
+            background-image: 
+                linear-gradient(45deg, #e2e8f0 25%, transparent 25%), 
+                linear-gradient(-45deg, #e2e8f0 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #e2e8f0 75%), 
+                linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+            background-size: 16px 16px;
+            background-position: 0 0, 0 8px, 8px -8px, -8px 0px;
+        }
+        @media (prefers-color-scheme: dark) {
+            .checkerboard-dark {
+                background-color: #1e293b;
+                background-image: 
+                    linear-gradient(45deg, #0f172a 25%, transparent 25%), 
+                    linear-gradient(-45deg, #0f172a 25%, transparent 25%), 
+                    linear-gradient(45deg, transparent 75%, #0f172a 75%), 
+                    linear-gradient(-45deg, transparent 75%, #0f172a 75%);
+                background-size: 16px 16px;
+                background-position: 0 0, 0 8px, 8px -8px, -8px 0px;
+            }
+        }
+        /* Custom range slider styling */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: #4f46e5;
+            cursor: pointer;
+            margin-top: -6px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #cbd5e1;
+            border-radius: 2px;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col antialiased selection:bg-brand-500 selection:text-white">
+
+    <!-- Toast Notification Container (Replaces alert()) -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Header -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-brand-600 flex items-center justify-center text-white shadow-sm">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold tracking-tight text-slate-900 leading-none">IconForge</h1>
+                    <p class="text-xs text-slate-500 mt-0.5">PWA & App Icon ZIP Generator (192px & 512px)</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-3">
+                <button id="btn-sample" type="button" class="text-xs font-medium text-slate-600 hover:text-brand-600 bg-slate-100 hover:bg-brand-50 px-3 py-2 rounded-lg transition-colors">
+                    Load Sample Logo
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+            
+            <!-- Left Column: Upload & Customization Controls (5 cols on lg) -->
+            <div class="lg:col-span-5 space-y-6">
+                
+                <!-- 1. Dropzone Card -->
+                <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="text-sm font-semibold text-slate-800 uppercase tracking-wider">1. Source Image</h2>
+                        <span id="source-meta" class="text-xs font-mono text-slate-500 hidden"></span>
+                    </div>
+                    
+                    <div id="dropzone" class="relative border-2 border-dashed border-slate-300 hover:border-brand-500 bg-slate-50/50 hover:bg-brand-50/30 rounded-xl p-6 text-center cursor-pointer transition-all group">
+                        <input type="file" id="file-input" accept="image/png, image/jpeg, image/webp, image/gif, image/svg+xml" class="hidden">
+                        
+                        <div class="w-12 h-12 rounded-full bg-white border border-slate-200 shadow-xs flex items-center justify-center mx-auto mb-3 group-hover:scale-105 transition-transform text-brand-600">
+                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
+                            </svg>
+                        </div>
+                        <p class="text-sm font-medium text-slate-700">
+                            <span class="text-brand-600 font-semibold">Click to upload</span> or drag & drop
+                        </p>
+                        <p class="text-xs text-slate-500 mt-1">PNG, JPG, WEBP, SVG, or GIF</p>
+                    </div>
+                </div>
+
+                <!-- 2. Customization Controls Card -->
+                <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-5">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-sm font-semibold text-slate-800 uppercase tracking-wider">2. Icon Styling</h2>
+                        <button id="btn-reset" type="button" class="text-xs font-medium text-slate-500 hover:text-slate-800 underline">
+                            Reset Defaults
+                        </button>
+                    </div>
+
+                    <!-- Fit Mode -->
+                    <div>
+                        <label class="block text-xs font-medium text-slate-700 mb-2">Image Fit Mode</label>
+                        <div class="grid grid-cols-3 gap-2 p-1 bg-slate-100 rounded-xl">
+                            <button type="button" data-fit="contain" class="fit-btn py-2 px-3 rounded-lg text-xs font-semibold transition-all bg-white text-brand-600 shadow-xs">
+                                Contain
+                            </button>
+                            <button type="button" data-fit="cover" class="fit-btn py-2 px-3 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition-all">
+                                Cover
+                            </button>
+                            <button type="button" data-fit="stretch" class="fit-btn py-2 px-3 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition-all">
+                                Stretch
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Padding Slider -->
+                    <div>
+                        <div class="flex justify-between items-center mb-1.5">
+                            <label for="padding-slider" class="text-xs font-medium text-slate-700">Inner Padding</label>
+                            <span id="padding-value" class="text-xs font-mono text-slate-500">0%</span>
+                        </div>
+                        <input type="range" id="padding-slider" min="0" max="35" value="0" class="w-full">
+                    </div>
+
+                    <!-- Corner Radius Slider & Squircle Preset -->
+                    <div>
+                        <div class="flex justify-between items-center mb-1.5">
+                            <label for="radius-slider" class="text-xs font-medium text-slate-700">Corner Radius (Mask)</label>
+                            <div class="flex items-center gap-2">
+                                <button type="button" id="btn-squircle" class="text-[11px] px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium transition-colors">
+                                    App Icon (22%)
+                                </button>
+                                <button type="button" id="btn-circle" class="text-[11px] px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium transition-colors">
+                                    Circle (50%)
+                                </button>
+                                <span id="radius-value" class="text-xs font-mono text-slate-500 w-8 text-right">0%</span>
+                            </div>
+                        </div>
+                        <input type="range" id="radius-slider" min="0" max="50" value="0" class="w-full">
+                    </div>
+
+                    <!-- Background Color / Transparency -->
+                    <div class="pt-1 border-t border-slate-100">
+                        <div class="flex items-center justify-between mb-2.5">
+                            <label class="text-xs font-medium text-slate-700">Background Fill</label>
+                            <label class="inline-flex items-center gap-2 cursor-pointer">
+                                <input type="checkbox" id="bg-transparent" checked class="w-4 h-4 rounded text-brand-600 focus:ring-brand-500 border-slate-300">
+                                <span class="text-xs text-slate-600 font-medium">Transparent</span>
+                            </label>
+                        </div>
+                        
+                        <div id="color-picker-row" class="flex items-center gap-3 opacity-40 pointer-events-none transition-opacity">
+                            <input type="color" id="bg-color" value="#ffffff" class="w-10 h-9 rounded-lg border border-slate-300 cursor-pointer p-0.5 bg-white">
+                            <input type="text" id="bg-hex" value="#FFFFFF" maxlength="7" class="flex-1 text-xs font-mono uppercase bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-700 focus:outline-none focus:border-brand-500">
+                            <div class="flex gap-1.5">
+                                <button type="button" data-color="#ffffff" class="swatch-btn w-6 h-6 rounded-md border border-slate-300 bg-white" title="White"></button>
+                                <button type="button" data-color="#0f172a" class="swatch-btn w-6 h-6 rounded-md border border-slate-300 bg-slate-900" title="Slate Dark"></button>
+                                <button type="button" data-color="#4f46e5" class="swatch-btn w-6 h-6 rounded-md border border-slate-300 bg-indigo-600" title="Indigo"></button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Output Filename Prefix -->
+                    <div class="pt-1 border-t border-slate-100">
+                        <label for="filename-prefix" class="block text-xs font-medium text-slate-700 mb-1.5">Filename Prefix</label>
+                        <div class="flex items-center">
+                            <input type="text" id="filename-prefix" value="icon" placeholder="icon" class="w-full text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand-500">
+                        </div>
+                        <p class="text-[11px] text-slate-500 mt-1.5 font-mono">
+                            Output: <span id="preview-name-192" class="text-slate-700">icon-192x192.png</span>, <span id="preview-name-512" class="text-slate-700">icon-512x512.png</span>
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Column: Live Previews & ZIP Export (7 cols on lg) -->
+            <div class="lg:col-span-7 space-y-6">
+                
+                <!-- Export Banner Card -->
+                <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h2 class="text-base font-bold text-slate-900">Ready to Export Archive</h2>
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                2 PNGs + PWA Files
+                            </span>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-1">
+                            Bundled into <span id="zip-filename-label" class="font-mono font-medium text-slate-700">icons.zip</span> with <code class="text-slate-700">manifest.json</code> &amp; <code class="text-slate-700">sw.js</code>.
+                        </p>
+                    </div>
+
+                    <button id="btn-download-zip" type="button" class="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-brand-600 hover:bg-brand-700 active:scale-[0.99] text-white font-semibold text-sm px-5 py-3 rounded-xl shadow-sm shadow-brand-600/20 transition-all cursor-pointer">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                        </svg>
+                        <span>Download ZIP Bundle</span>
+                    </button>
+                </div>
+
+                <!-- Live Preview Grid -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    
+                    <!-- 192x192 Preview Card -->
+                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+                        <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/60">
+                            <div>
+                                <span class="text-xs font-bold text-slate-800 font-mono">192 × 192 px</span>
+                                <span id="size-192" class="ml-2 text-[11px] font-mono text-slate-500">— KB</span>
+                            </div>
+                            <button id="btn-dl-192" type="button" class="text-xs font-medium text-brand-600 hover:text-brand-700 hover:underline flex items-center gap-1">
+                                <span>PNG</span>
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                            </button>
+                        </div>
+                        <div class="flex-1 p-6 checkerboard flex items-center justify-center min-h-[260px]">
+                            <!-- Actual 192x192 Canvas -->
+                            <canvas id="canvas-192" width="192" height="192" class="shadow-md max-w-full h-auto"></canvas>
+                        </div>
+                        <div class="px-4 py-2.5 bg-slate-50 border-t border-slate-100 text-[11px] text-slate-500 flex justify-between">
+                            <span>PWA Home Screen / Android</span>
+                            <span id="file-label-192" class="font-mono text-slate-700">icon-192x192.png</span>
+                        </div>
+                    </div>
+
+                    <!-- 512x512 Preview Card -->
+                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+                        <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/60">
+                            <div>
+                                <span class="text-xs font-bold text-slate-800 font-mono">512 × 512 px</span>
+                                <span id="size-512" class="ml-2 text-[11px] font-mono text-slate-500">— KB</span>
+                            </div>
+                            <button id="btn-dl-512" type="button" class="text-xs font-medium text-brand-600 hover:text-brand-700 hover:underline flex items-center gap-1">
+                                <span>PNG</span>
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                            </button>
+                        </div>
+                        <div class="flex-1 p-6 checkerboard flex items-center justify-center min-h-[260px]">
+                            <!-- Actual 512x512 Canvas scaled visually via CSS while keeping native 512x512 resolution -->
+                            <canvas id="canvas-512" width="512" height="512" class="w-48 h-48 sm:w-56 sm:h-56 shadow-md"></canvas>
+                        </div>
+                        <div class="px-4 py-2.5 bg-slate-50 border-t border-slate-100 text-[11px] text-slate-500 flex justify-between">
+                            <span>PWA Splash Screen / Store</span>
+                            <span id="file-label-512" class="font-mono text-slate-700">icon-512x512.png</span>
+                        </div>
+                    </div>
+
+                </div>
+
+                <!-- Manifest Snippet Helper -->
+                <div class="bg-slate-900 rounded-2xl p-4 sm:p-5 text-slate-300 shadow-sm">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">manifest.json Snippet</span>
+                        <button id="btn-copy-manifest" type="button" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1.5">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+                            <span>Copy JSON</span>
+                        </button>
+                    </div>
+                    <pre id="manifest-code" class="text-xs font-mono text-emerald-400 overflow-x-auto leading-relaxed"></pre>
+                </div>
+
+                <!-- PWA Files Preview (manifest.json & sw.js) -->
+                <div class="bg-slate-900 rounded-2xl p-4 sm:p-5 text-slate-300 shadow-sm">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div class="flex items-center gap-1.5 bg-slate-800/80 p-1 rounded-xl">
+                            <button id="tab-manifest" type="button" class="pwa-tab-btn px-3 py-1 rounded-lg text-xs font-mono font-semibold bg-slate-700 text-white transition-colors">
+                                manifest.json
+                            </button>
+                            <button id="tab-sw" type="button" class="pwa-tab-btn px-3 py-1 rounded-lg text-xs font-mono font-medium text-slate-400 hover:text-slate-200 transition-colors">
+                                sw.js
+                            </button>
+                        </div>
+                        <button id="btn-copy-pwa" type="button" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1.5 rounded-lg transition-colors flex items-center gap-1.5">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+                            <span id="copy-pwa-label">Copy manifest.json</span>
+                        </button>
+                    </div>
+                    <pre id="pwa-code-preview" class="text-xs font-mono text-emerald-400 overflow-x-auto max-h-60 leading-relaxed"></pre>
+                </div>
+
+            </div>
+        </div>
+    </main>
+
+    <script>
+        /**
+         * IconForge Application Logic
+         * Handles image ingestion, multi-step high-quality HTML5 Canvas rendering,
+         * live preview updates, blob size calculation, and JSZip archive generation.
+         */
+        document.addEventListener('DOMContentLoaded', () => {
+            // Application State
+            const state = {
+                sourceImage: null,
+                fitMode: 'contain',      // 'contain' | 'cover' | 'stretch'
+                paddingPercent: 0,       // 0 to 35
+                radiusPercent: 0,        // 0 to 50
+                transparentBg: true,
+                bgColor: '#ffffff',
+                prefix: 'icon',
+                activePwaTab: 'manifest', // 'manifest' | 'sw'
+                blob192: null,
+                blob512: null
+            };
+
+            // DOM Elements
+// ... existing code ... -->
+            const btnDownloadZip = document.getElementById('btn-download-zip');
+            const btnDl192 = document.getElementById('btn-dl-192');
+            const btnDl512 = document.getElementById('btn-dl-512');
+            const tabManifest = document.getElementById('tab-manifest');
+            const tabSw = document.getElementById('tab-sw');
+            const pwaCodePreview = document.getElementById('pwa-code-preview');
+            const btnCopyPwa = document.getElementById('btn-copy-pwa');
+            const copyPwaLabel = document.getElementById('copy-pwa-label');
+
+            // Custom Toast Notification (Never uses alert())
+// ... existing code ... -->
+            // Sanitize filename prefix
+            function getCleanPrefix() {
+                const raw = prefixInput.value.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+                return raw || 'icon';
+            }
+
+            // Generate dynamic manifest.json content matching user settings
+            function generateManifestContent() {
+                const prefix = getCleanPrefix();
+                const name192 = `${prefix}-192x192.png`;
+                const name512 = `${prefix}-512x512.png`;
+                const bgHex = state.transparentBg ? '#ffffff' : state.bgColor.toLowerCase();
+                const themeHex = state.transparentBg ? '#6366f1' : state.bgColor.toLowerCase();
+
+                const manifestObj = {
+                    name: 'My Progressive Web App',
+                    short_name: 'MyPWA',
+                    description: 'An installable Progressive Web App.',
+                    start_url: '/',
+                    scope: '/',
+                    display: 'standalone',
+                    orientation: 'portrait-primary',
+                    background_color: bgHex,
+                    theme_color: themeHex,
+                    icons: [
+                        { src: `/${name192}`, sizes: '192x192', type: 'image/png', purpose: 'any' },
+                        { src: `/${name192}`, sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+                        { src: `/${name512}`, sizes: '512x512', type: 'image/png', purpose: 'any' },
+                        { src: `/${name512}`, sizes: '512x512', type: 'image/png', purpose: 'maskable' }
+                    ]
+                };
+
+                return JSON.stringify(manifestObj, null, 2);
+            }
+
+            // Generate dynamic sw.js content matching user icon filenames
+            function generateServiceWorkerContent() {
+                const prefix = getCleanPrefix();
+                const name192 = `${prefix}-192x192.png`;
+                const name512 = `${prefix}-512x512.png`;
+
+                return `const CACHE_NAME = '${prefix}-pwa-cache-v1';
+
+const PRECACHE_ASSETS = [
+  '/',
+  '/index.html',
+  '/manifest.json',
+  '/${name192}',
+  '/${name512}'
+];
+
+// Install: pre-cache core shell and icon assets
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(PRECACHE_ASSETS))
+      .then(() => self.skipWaiting())
+  );
+});
+
+// Activate: remove outdated caches
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(
+        keys
+          .filter((key) => key !== CACHE_NAME)
+          .map((key) => caches.delete(key))
+      )
+    ).then(() => self.clients.claim())
+  );
+});
+
+// Fetch: network-first for navigation, cache-first for static assets
+self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
+
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          return response;
+        })
+        .catch(() => caches.match('/index.html'))
+    );
+    return;
+  }
+
+  event.respondWith(
+    caches.match(event.request).then((cached) => {
+      if (cached) return cached;
+      return fetch(event.request).then((response) => {
+        if (!response || response.status !== 200 || response.type !== 'basic') {
+          return response;
+        }
+        const copy = response.clone();
+        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        return response;
+      });
+    })
+  );
+});`;
+            }
+
+            // Refresh active PWA code preview panel
+            function updatePwaCodePreview() {
+                if (state.activePwaTab === 'manifest') {
+                    pwaCodePreview.textContent = generateManifestContent();
+                    copyPwaLabel.textContent = 'Copy manifest.json';
+                } else {
+                    pwaCodePreview.textContent = generateServiceWorkerContent();
+                    copyPwaLabel.textContent = 'Copy sw.js';
+                }
+            }
+
+            // Update all filename labels and PWA file previews
+            function updateFilenameLabels() {
+                const prefix = getCleanPrefix();
+                const name192 = `${prefix}-192x192.png`;
+                const name512 = `${prefix}-512x512.png`;
+
+                document.getElementById('preview-name-192').textContent = name192;
+                document.getElementById('preview-name-512').textContent = name512;
+                document.getElementById('file-label-192').textContent = name192;
+                document.getElementById('file-label-512').textContent = name512;
+                document.getElementById('zip-filename-label').textContent = `${prefix === 'icon' ? 'icons' : prefix + '-icons'}.zip`;
+
+                updatePwaCodePreview();
+            }
+
+            // Draw a rounded rectangle path on a 2D context
+// ... existing code ... -->
+            // Background Transparency & Color Controls
+            bgTransparentCheckbox.addEventListener('change', (e) => {
+                state.transparentBg = e.target.checked;
+                if (state.transparentBg) {
+                    colorPickerRow.classList.add('opacity-40', 'pointer-events-none');
+                } else {
+                    colorPickerRow.classList.remove('opacity-40', 'pointer-events-none');
+                }
+                updatePreviews();
+                updatePwaCodePreview();
+            });
+
+            bgColorInput.addEventListener('input', (e) => {
+                state.bgColor = e.target.value;
+                bgHexInput.value = e.target.value.toUpperCase();
+                updatePreviews();
+                updatePwaCodePreview();
+            });
+
+            bgHexInput.addEventListener('input', (e) => {
+                let val = e.target.value.trim();
+                if (!val.startsWith('#')) val = '#' + val;
+                if (/^#[0-9A-Fa-f]{6}$/.test(val)) {
+                    state.bgColor = val;
+                    bgColorInput.value = val;
+                    updatePreviews();
+                    updatePwaCodePreview();
+                }
+            });
+
+            swatchButtons.forEach(swatch => {
+                swatch.addEventListener('click', () => {
+                    const color = swatch.dataset.color;
+                    state.bgColor = color;
+                    bgColorInput.value = color;
+                    bgHexInput.value = color.toUpperCase();
+                    updatePreviews();
+                    updatePwaCodePreview();
+                });
+            });
+
+            // Filename Prefix Input
+// ... existing code ... -->
+            btnDl512.addEventListener('click', () => {
+                const prefix = getCleanPrefix();
+                triggerDownload(state.blob512, `${prefix}-512x512.png`);
+            });
+
+            // Bundle both PNGs + manifest.json + sw.js into a single ZIP via JSZip
+            btnDownloadZip.addEventListener('click', async () => {
+                if (typeof JSZip === 'undefined') {
+                    showToast('JSZip library failed to load. Check your network connection.', 'error');
+                    return;
+                }
+                if (!state.blob192 || !state.blob512) {
+                    showToast('Generating PNG files, please try again in a second.', 'error');
+                    return;
+                }
+
+                try {
+                    const zip = new JSZip();
+                    const prefix = getCleanPrefix();
+                    const name192 = `${prefix}-192x192.png`;
+                    const name512 = `${prefix}-512x512.png`;
+                    const zipName = `${prefix === 'icon' ? 'icons' : prefix + '-icons'}.zip`;
+
+                    zip.file(name192, state.blob192);
+                    zip.file(name512, state.blob512);
+                    zip.file('manifest.json', generateManifestContent());
+                    zip.file('sw.js', generateServiceWorkerContent());
+
+                    const zipBlob = await zip.generateAsync({ type: 'blob' });
+                    triggerDownload(zipBlob, zipName);
+                    showToast(`Downloaded ${zipName} (2 PNGs + manifest.json + sw.js)!`, 'success');
+                } catch (err) {
+                    console.error(err);
+                    showToast('Error creating ZIP archive.', 'error');
+                }
+            });
+
+            // PWA Code Preview Tab Switching
+            function setActivePwaTab(tab) {
+                state.activePwaTab = tab;
+                const isManifest = tab === 'manifest';
+
+                tabManifest.classList.toggle('bg-slate-700', isManifest);
+                tabManifest.classList.toggle('text-white', isManifest);
+                tabManifest.classList.toggle('font-semibold', isManifest);
+                tabManifest.classList.toggle('text-slate-400', !isManifest);
+                tabManifest.classList.toggle('font-medium', !isManifest);
+
+                tabSw.classList.toggle('bg-slate-700', !isManifest);
+                tabSw.classList.toggle('text-white', !isManifest);
+                tabSw.classList.toggle('font-semibold', !isManifest);
+                tabSw.classList.toggle('text-slate-400', isManifest);
+                tabSw.classList.toggle('font-medium', isManifest);
+
+                updatePwaCodePreview();
+            }
+
+            tabManifest.addEventListener('click', () => setActivePwaTab('manifest'));
+            tabSw.addEventListener('click', () => setActivePwaTab('sw'));
+
+            // Copy active PWA file content to clipboard
+            btnCopyPwa.addEventListener('click', () => {
+                const textArea = document.createElement('textarea');
+                textArea.value = pwaCodePreview.textContent;
+                textArea.style.position = 'fixed';
+                textArea.style.left = '-9999px';
+                document.body.appendChild(textArea);
+                textArea.select();
+                try {
+                    document.execCommand('copy');
+                    const fileLabel = state.activePwaTab === 'manifest' ? 'manifest.json' : 'sw.js';
+                    showToast(`Copied ${fileLabel} to clipboard!`, 'success');
+                } catch (err) {
+                    showToast('Could not copy code.', 'error');
+                }
+                document.body.removeChild(textArea);
+            });
+
+            // Initialize App on Load
+            updateFilenameLabels();
+            loadBuiltInSampleLogo();
+        });
+    </script>
+</body>
+</html>
